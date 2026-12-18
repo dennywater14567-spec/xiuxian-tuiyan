@@ -1,0 +1,183 @@
+<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>修仙推演 — 多人文字修仙</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--text:#e6edf3;--mut:#8b949e;--acc:#d4a017}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Noto Sans TC",sans-serif}
+header{padding:14px;text-align:center;border-bottom:1px solid var(--line)}h1{margin:0;font-size:22px;color:var(--acc)}
+.mut{color:var(--mut);font-size:13px}main{max-width:720px;margin:0 auto;padding:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+h2{margin:0 0 8px;font-size:17px}input,textarea{width:100%;padding:11px;margin:6px 0;border-radius:8px;border:1px solid var(--line);background:#0d1117;color:var(--text);font-size:16px}
+button{padding:11px 14px;border-radius:8px;border:1px solid var(--line);background:#21262d;color:var(--text);font-size:15px;cursor:pointer}
+button.act{background:var(--acc);color:#000;font-weight:700;border:none}button:disabled{opacity:.5}
+.row{display:flex;gap:8px;flex-wrap:wrap}.stats{display:flex;gap:14px;flex-wrap:wrap;font-size:15px}
+.story{line-height:1.9;font-size:16px;white-space:pre-wrap}.action{color:var(--acc);font-weight:700;margin-top:14px}
+.choice{display:block;width:100%;text-align:left;margin:6px 0}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#21262d;border:1px solid var(--acc);
+ padding:10px 16px;border-radius:10px;display:none;z-index:9;max-width:90%}
+.tabs{display:flex;gap:6px;margin-bottom:12px}.tabs button{flex:1}.tabs button.on{background:var(--acc);color:#000;font-weight:700}
+</style></head><body>
+<header><h1>🧙 修仙推演</h1><div class="mut">AI 文字推演 · 真人同界修仙</div></header>
+<main id="main">載入中…</main><div id="toast"></div>
+<script src="config.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let state=null,tab="story";
+function toast(m){const t=$("toast");t.textContent=m;t.style.display="block";setTimeout(()=>t.style.display="none",3500)}
+async function api(path,body){
+ const r=await fetch(window.API_BASE+path,{method:body?"POST":"GET",
+  headers:{"Content-Type":"application/json",...(localStorage.xiuxian_token?{Authorization:"Bearer "+localStorage.xiuxian_token}:{})},
+  body:body?JSON.stringify(body):undefined});
+ const d=await r.json();if(!r.ok)throw new Error(d.error||"伺服器錯誤");return d;
+}
+async function ai(prompt){
+ const r=await fetch("https://api.jarvisclaw.ai/v1/chat/completions",{method:"POST",
+  headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({model:"auto/free",messages:[
+   {role:"system",content:"你是修仙文字推演遊戲的主持人，只回傳要求的 JSON，劇情用繁體中文寫得精彩有畫面感。"},
+   {role:"user",content:prompt}],temperature:.9,max_tokens:1400})});
+ const d=await r.json();return d.choices?.[0]?.message?.content||"";
+}
+function parseJSON(t){t=String(t||"").replace(/```json|```/g,"");
+ const a=t.indexOf("{"),b=t.lastIndexOf("}");if(a<0||b<a)throw new Error("AI 回傳格式不對");
+ return JSON.parse(t.slice(a,b+1).replace(/,\s*([}\]])/g,"$1"))}
+async function load(force){
+ try{state=await api("/api/state");render()}
+ catch(e){$("main").innerHTML=`<div class="card">連不上伺服器：${esc(e.message)}<br><button onclick="load(true)">重試</button></div>`}
+}
+function render(){
+ if(!state.me)return renderStart();
+ const me=state.me;
+ $("main").innerHTML=`
+ <div class="card"><h2>${esc(me.name)} · ${esc(me.sect)} · ${esc(me.realm)}</h2>
+ <div class="stats"><span>✨ 修為 ${me.xiuwei}</span><span>💎 靈石 ${me.lingshi}</span>
+ <span>🏆 聲望 ${me.shengwang}</span><span>⏳ 壽元 ${me.shouyuan} 年</span><span>📖 第 ${me.turns} 回合</span></div>
+ ${me.allies?.length?`<div class="mut">盟友：${me.allies.map(esc).join("、")}</div>`:""}
+ <div class="row" style="margin-top:8px"><button id="logoutBtn">🚪 登出</button>
+ ${me.guest?`<button id="claimToggle">🔐 綁定帳號</button>`:""}</div>
+ <div id="claimBox" style="display:none"><input id="claimUser" placeholder="帳號（英文小寫/數字）">
+ <input id="claimPass" type="password" placeholder="密碼（至少 6 碼）">
+ <button class="act" id="claimBtn" style="width:100%">綁定</button></div></div>
+ <div class="tabs">${[["story","📖 推演"],["players","🧙 道友"],["world","🌍 世界"],["chat","💬 聊天"]].map(([k,v])=>
+  `<button data-tab="${k}" class="${tab===k?"on":""}">${v}</button>`).join("")}</div>
+ <div id="tabBody"></div>`;
+ document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render()});
+ $("logoutBtn").onclick=()=>{if(confirm(me.guest?"免註冊角色登出後回不來，建議先綁定。確定登出？":"確定登出？")){
+  localStorage.removeItem("xiuxian_token");location.reload()}};
+ const ct=$("claimToggle");if(ct)ct.onclick=()=>$("claimBox").style.display="block";
+ const cb=$("claimBtn");if(cb)cb.onclick=async()=>{try{await api("/api/claim",
+  {username:$("claimUser").value,password:$("claimPass").value});toast("綁定成功！");load(true)}catch(e){toast(e.message)}};
+ ({story:renderStory,players:renderPlayers,world:renderWorld,chat:renderChat}[tab])();
+}
+function renderStart(){
+ $("main").innerHTML=`<div class="card"><h2>🌟 踏入修仙界</h2>
+ <div class="mut">所有玩家在同一個修仙界：你的行動會影響真人道友，他們的挑戰與結盟也會寫進你的劇情。</div>
+ <label>道號</label><input id="name" placeholder="例如：歸義真人">
+ <label>宗門</label><input id="sect" placeholder="例如：天元劍宗（留空為散修）">
+ <label>身世背景（AI 依此開局）</label>
+ <textarea id="bg" rows="3">山村少年，偶得一枚古玉，玉中藏著一位老爺爺的殘魂</textarea>
+ <button class="act" id="startBtn" style="width:100%">🤖 AI 開局，開始推演</button>
+ <hr style="border-color:var(--line)"><label>已有帳號登入</label>
+ <input id="liUser" placeholder="帳號"><input id="liPass" type="password" placeholder="密碼">
+ <button id="loginBtn" style="width:100%">登入</button></div>
+ <div class="card"><h2>🏆 修仙榜</h2>${state.players.length?state.players.map((p,i)=>
+  `<div>${i+1}. ${esc(p.name)}（${esc(p.sect)}）${esc(p.realm)} · 修為 ${p.xiuwei}${p.dead?" 🕯️已坐化":""}</div>`).join("")
+  :'<div class="mut">還沒有人修仙，你是第一個。</div>'}</div>`;
+ $("loginBtn").onclick=async()=>{try{const d=await api("/api/login",
+  {username:$("liUser").value,password:$("liPass").value});
+  localStorage.xiuxian_token=d.token;load(true)}catch(e){toast(e.message)}};
+ $("startBtn").onclick=async()=>{
+  const name=$("name").value.trim();if(!name)return toast("先填道號");
+  const btn=$("startBtn");btn.disabled=true;btn.textContent="🤖 AI 推演開局中…";
+  try{
+   const d=await api("/api/guest",{name,sect:$("sect").value.trim()});
+   localStorage.xiuxian_token=d.token;
+   await doTurn(`開局：${$("bg").value.trim()}。請寫開局劇情，讓主角踏上修仙之路。`,true);
+  }catch(e){toast(e.message);btn.disabled=false;btn.textContent="🤖 AI 開局，開始推演"}
+ };
+}
+async function doTurn(action,isOpening){
+ const me=state?.me;
+ const pending=me?.pending?.length?`期間發生的事（必須寫進劇情）：${me.pending.join("；")}`:"";
+ const last=me?.story?.length?`上一段劇情：${me.story[me.story.length-1].text.slice(0,300)}`:"";
+ const prompt=`主角：${me?me.name:"新角色"}，宗門：${me?me.sect:""}，境界：${me?me.realm:"凡人"}，
+修為${me?me.xiuwei:0}、靈石${me?me.lingshi:100}、聲望${me?me.shengwang:0}、壽元${me?me.shouyuan:80}年。
+${last}${pending}
+玩家行動：「${action}」
+推演接下來的劇情（200-350字，有畫面感，結尾留懸念），給4個下一步選項，並依行動合理性給數值變化。
+只回JSON：{"story":"劇情","choices":["選項1","選項2","選項3","選項4"],
+"effects":{"xiuwei":-50到300整數,"lingshi":-200到500整數,"shengwang":-20到50整數,"shouyuan":-3到5整數}}`;
+ let j=null,lastErr=null;
+ for(let attempt=1;attempt<=3&&!j;attempt++){
+  try{const cand=parseJSON(await ai(prompt));
+   if(cand.story&&cand.choices?.length)j=cand;else throw new Error("格式不對");
+  }catch(e){lastErr=e}
+ }
+ if(!j)throw new Error("AI 推演失敗（"+(lastErr?.message||"未知")+"），再試一次");
+ const d=await api("/api/turn",{action,story:j.story,choices:j.choices,effects:j.effects});
+ if(d.realmUp)toast(`⚡ 突破至${d.realmUp}！`);
+ await load(true);
+}
+function renderStory(){
+ const me=state.me;
+ $("tabBody").innerHTML=`<div class="card">
+ ${me.pending?.length?`<div style="color:var(--acc)">📩 ${me.pending.map(esc).join("<br>")}</div>`:""}
+ <div class="story">${me.story.length?me.story.map(s=>
+  `<div class="action">▶ ${esc(s.action)}</div><div>${esc(s.text)}</div>`).join("")
+  :'<div class="mut">劇情即將開始…</div>'}</div></div>
+ ${me.dead?`<div class="card"><h2>🕯️ 你已坐化</h2>
+  <input id="reName" placeholder="新道號"><input id="reSect" placeholder="新宗門">
+  <button class="act" id="rebornBtn" style="width:100%">轉世重修</button></div>`
+ :`<div class="card"><h2>下一步</h2>
+  ${me.choices.map(c=>`<button class="choice" data-choice="${esc(c)}">${esc(c)}</button>`).join("")}
+  <input id="customAction" placeholder="或自己打字：任何你想做的事">
+  <button class="act" id="customBtn" style="width:100%">🤖 AI 推演</button></div>`}`;
+ document.querySelectorAll("[data-choice]").forEach(b=>b.onclick=async()=>{
+  b.disabled=true;b.textContent="🤖 AI 推演中…";
+  try{await doTurn(b.dataset.choice)}catch(e){toast(e.message);render()}});
+ const cb=$("customBtn");if(cb)cb.onclick=async()=>{
+  const a=$("customAction").value.trim();if(!a)return toast("先寫你想做什麼");
+  cb.disabled=true;cb.textContent="🤖 AI 推演中…";
+  try{await doTurn(a)}catch(e){toast(e.message);render()}};
+ const rb=$("rebornBtn");if(rb)rb.onclick=async()=>{
+  try{await api("/api/reborn",{name:$("reName").value.trim(),sect:$("reSect").value.trim()});
+   await load(true);await doTurn("轉世重修，重新踏上修仙之路，請寫開局劇情。",true)}
+  catch(e){toast(e.message)}};
+}
+function renderPlayers(){
+ const me=state.me;
+ $("tabBody").innerHTML=`<div class="card"><h2>🧙 同界道友（真人）</h2>
+ ${state.players.map(p=>`<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:8px 0">
+  <span><b>${esc(p.name)}</b>（${esc(p.sect)}）${esc(p.realm)} · 修為 ${p.xiuwei}${p.dead?" 🕯️":""}</span>
+  ${p.name!==me.name&&!p.dead?`<span>
+   <button data-visit="${esc(p.name)}">拜訪</button>
+   <button data-ally="${esc(p.name)}">結盟</button>
+   <button data-challenge="${esc(p.name)}">挑戰</button></span>`:""}
+ </div>`).join("")}</div>`;
+ const bind=(attr,kind)=>document.querySelectorAll(`[data-${attr}]`).forEach(b=>b.onclick=async()=>{
+  if(kind==="challenge"&&!confirm(`確定挑戰 ${b.dataset[attr]}？輸了聲望受損，贏了奪靈石。`))return;
+  try{const d=await api("/api/interact",{name:b.dataset[attr],kind});toast(d.msg);await load(true)}
+  catch(e){toast(e.message)}});
+ bind("visit","visit");bind("ally","ally");bind("challenge","challenge");
+}
+function renderWorld(){
+ $("tabBody").innerHTML=`<div class="card"><h2>🌍 修仙界大事</h2>
+ ${state.world.length?state.world.map(w=>`<div style="padding:6px 0;border-bottom:1px solid var(--line)">${esc(w.text)}</div>`).join("")
+ :'<div class="mut">天下太平。</div>'}</div>`;
+}
+function renderChat(){
+ $("tabBody").innerHTML=`<div class="card"><h2>💬 論道台（真人聊天）</h2>
+ <div id="chatBox" style="max-height:50vh;overflow:auto">${state.chat.map(c=>
+  `<div style="padding:4px 0"><b>${esc(c.who)}</b>：${esc(c.text)}</div>`).join("")}</div>
+ <div class="row"><input id="chatInput" placeholder="說點什麼…" style="flex:1">
+ <button class="act" id="chatBtn">送出</button></div></div>`;
+ $("chatBox").scrollTop=1e9;
+ $("chatBtn").onclick=async()=>{
+  const t=$("chatInput").value.trim();if(!t)return;
+  try{await api("/api/chat",{text:t});$("chatInput").value="";await load(true);tab="chat";render()}
+  catch(e){toast(e.message)}};
+}
+load(true);
+setInterval(async()=>{if(tab==="chat"&&document.activeElement?.id!=="chatInput")load()},8000);
+</script></body></html>
