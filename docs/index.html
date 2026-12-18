@@ -35,7 +35,7 @@ async function ai(prompt){
  const r=await fetch("https://api.jarvisclaw.ai/v1/chat/completions",{method:"POST",
   headers:{"Content-Type":"application/json"},
   body:JSON.stringify({model:"auto/free",messages:[
-   {role:"system",content:"你是修仙文字推演遊戲的主持人，只回傳要求的 JSON，劇情用繁體中文寫得精彩有畫面感。"},
+   {role:"system",content:"你是修仙文字推演遊戲的主持人，只回傳要求的 JSON。劇情必須全部使用繁體中文，禁止簡體字，禁止英文單字。主角名字必須完全照給定道號，不可改名或用其他稱呼代替。"},
    {role:"user",content:prompt}],temperature:.9,max_tokens:1400})});
  const d=await r.json();return d.choices?.[0]?.message?.content||"";
 }
@@ -105,13 +105,13 @@ async function doTurn(action,isOpening){
 修為${me?me.xiuwei:0}、靈石${me?me.lingshi:100}、聲望${me?me.shengwang:0}、壽元${me?me.shouyuan:80}年。
 ${last}${pending}
 玩家行動：「${action}」
-推演接下來的劇情（200-350字，有畫面感，結尾留懸念），給4個下一步選項，並依行動合理性給數值變化。
+推演接下來的劇情（200-350字，全部繁體中文，禁止簡體與英文，主角名字用「${me?me.name:""}」，不要重複上一段的內容，直接從玩家行動的後果接續，有畫面感，結尾留懸念），給4個下一步選項，並依行動合理性給數值變化。
 只回JSON：{"story":"劇情","choices":["選項1","選項2","選項3","選項4"],
 "effects":{"xiuwei":-50到300整數,"lingshi":-200到500整數,"shengwang":-20到50整數,"shouyuan":-3到5整數}}`;
  let j=null,lastErr=null;
  for(let attempt=1;attempt<=3&&!j;attempt++){
   try{const cand=parseJSON(await ai(prompt));
-   if(cand.story&&cand.choices?.length)j=cand;else throw new Error("格式不對");
+   if(cand.story&&cand.choices?.length&&!/[A-Za-z]{3,}/.test(cand.story))j=cand;else throw new Error("格式不對");
   }catch(e){lastErr=e}
  }
  if(!j)throw new Error("AI 推演失敗（"+(lastErr?.message||"未知")+"），再試一次");
